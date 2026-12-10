@@ -110,5 +110,5 @@ A FRAUD verdict on a processed TRANSFER, whatever we decided about it (approved,
 
 ## 14. Status (update every block)
 Deployed URL: ___   Deployed commit: ___
-Done: HTTP skeleton, session ordering/idempotency/gap-timeout (app/session.py), ledger/pipeline (app/engine.py), handler wiring (app/handler.py)   In progress: features/rules, compiler, validation (other branches)   Known bugs: ___
+Done: HTTP skeleton, session ordering/idempotency/gap-timeout (app/session.py), ledger/pipeline (app/engine.py), handler wiring (app/handler.py), features/rules (app/features.py, app/rules.py), compiler (app/compiler.py), validation (app/validate.py), full test suite (51 passed, 47 subtests) including Night 0 replay   In progress: Render deployment & live HTTPS verification   Known bugs: none
 Submission checklist: base URL [ ]  GitHub repo [ ]  explanation video [ ]  README with AI tools [ ]
