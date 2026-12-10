@@ -95,7 +95,7 @@ A FRAUD verdict on a processed TRANSFER, whatever we decided about it (approved,
 - [ ] R04 Reorder buffer + gap timeout; held requests answer in <8 s
 - [ ] R05 STALE_SEQ for a late copy of a given-up seq (>=4 s later)
 - [ ] R06 Duplicate seq returns the first response even after a RULES_UPDATE; PAYLOAD_MISMATCH when different
-- [ ] R07 All 400 codes (section 7); 400s do not consume the seq
+- [x] R07 All 400 codes (section 7); 400s do not consume the seq
 - [ ] R08 Money-in credits, even when frozen
 - [ ] R09 Frozen -> ACCOUNT_FROZEN; insufficient -> INSUFFICIENT_FUNDS (exactly equal amount is allowed)
 - [ ] R10 HOLD reserves; capacity per Dhaka hour; HOLD_CAPACITY_EXCEEDED becomes APPROVE and debits
@@ -110,5 +110,5 @@ A FRAUD verdict on a processed TRANSFER, whatever we decided about it (approved,
 
 ## 14. Status (update every block)
 Deployed URL: ___   Deployed commit: ___
-Done: HTTP skeleton, session ordering/idempotency/gap-timeout (app/session.py), ledger/pipeline (app/engine.py), handler wiring (app/handler.py)   In progress: features/rules, compiler, validation (other branches)   Known bugs: ___
+Done: HTTP skeleton, session ordering/idempotency/gap-timeout (app/session.py), ledger/pipeline (app/engine.py), handler wiring (app/handler.py), validation (app/validate.py, tests/test_validation.py), Night 0 replay test (tests/test_night0_replay.py)   In progress: features/rules, compiler (other branches; test_night0_replay awaits merge)   Known bugs: ___
 Submission checklist: base URL [ ]  GitHub repo [ ]  explanation video [ ]  README with AI tools [ ]

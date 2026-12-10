@@ -221,6 +221,8 @@ def test_duplicate_after_rules_update_returns_original_response() -> None:
                     "ts": "2026-12-10T22:00:00+06:00",
                     "received_at": "2026-12-10T22:00:00+06:00",
                     "config": {
+                        "night_start": "2026-12-10T22:00:00+06:00",
+                        "night_end": "2026-12-11T04:00:00+06:00",
                         "hold_capacity_per_hour": 2,
                         "gap_timeout_ms": 500,
                         "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 500}],
@@ -236,8 +238,18 @@ def test_duplicate_after_rules_update_returns_original_response() -> None:
                 "type": "BILL_PAY",
                 "ts": "2026-12-10T22:01:00+06:00",
                 "received_at": "2026-12-10T22:01:01+06:00",
+                "customer": {
+                    "id": "C-1",
+                    "segment": "GENERAL",
+                    "age_band": "26-35",
+                    "account_age_days": 100,
+                    "last_active_days": 1,
+                    "avg_monthly_out": 1000,
+                    "home_geo": "Dhaka",
+                },
                 "account_id": "A-1",
                 "amount": 100,
+                "biller_category": "ELECTRICITY",
             }
             r2 = await client.post("/decide", json=tx)
             assert r2.status_code == 200
@@ -284,6 +296,8 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                     "ts": "2026-12-10T22:00:00+06:00",
                     "received_at": "2026-12-10T22:00:00+06:00",
                     "config": {
+                        "night_start": "2026-12-10T22:00:00+06:00",
+                        "night_end": "2026-12-11T04:00:00+06:00",
                         "hold_capacity_per_hour": 2,
                         "gap_timeout_ms": 500,
                         "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 100}],
@@ -292,6 +306,16 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                 },
             )
             assert start.status_code == 200
+
+            customer = {
+                "id": "C-1",
+                "segment": "GENERAL",
+                "age_band": "26-35",
+                "account_age_days": 100,
+                "last_active_days": 1,
+                "avg_monthly_out": 1000,
+                "home_geo": "Dhaka",
+            }
 
             # seq=3 needs 250 (more than 100), funded by seq=2 SALARY_CREDIT of 200
             t3 = asyncio.create_task(
@@ -303,8 +327,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                         "type": "BILL_PAY",
                         "ts": "2026-12-10T22:02:00+06:00",
                         "received_at": "2026-12-10T22:02:01+06:00",
+                        "customer": customer,
                         "account_id": "A-1",
                         "amount": 250,
+                        "biller_category": "ELECTRICITY",
                     },
                 )
             )
@@ -318,8 +344,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                         "type": "SALARY_CREDIT",
                         "ts": "2026-12-10T22:01:00+06:00",
                         "received_at": "2026-12-10T22:01:05+06:00",
+                        "customer": customer,
                         "account_id": "A-1",
                         "amount": 200,
+                        "source": "ACME Corp",
                     },
                 )
             )
@@ -338,8 +366,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                     "type": "BILL_PAY",
                     "ts": "2026-12-10T22:02:00+06:00",
                     "received_at": "2026-12-10T22:02:01+06:00",
+                    "customer": customer,
                     "account_id": "A-1",
                     "amount": 999,
+                    "biller_category": "ELECTRICITY",
                 },
             )
             assert mismatch.status_code == 409

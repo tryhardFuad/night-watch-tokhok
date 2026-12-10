@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.session import reset_sessions
 
 client = TestClient(app)
 
@@ -12,7 +13,29 @@ def test_health() -> None:
 
 
 def test_decide_valid() -> None:
-    resp = client.post("/decide", json={"a": 1})
+    reset_sessions()
+    resp = client.post(
+        "/decide",
+        json={
+            "session_id": "S-SMOKE",
+            "seq": 1,
+            "type": "SESSION_START",
+            "ts": "2026-12-10T22:00:00+06:00",
+            "received_at": "2026-12-10T22:00:00+06:00",
+            "config": {
+                "night_start": "2026-12-10T22:00:00+06:00",
+                "night_end": "2026-12-11T04:00:00+06:00",
+                "hold_capacity_per_hour": 1,
+                "gap_timeout_ms": 1500,
+                "accounts": [],
+                "rules": {
+                    "version": "R-1",
+                    "default": {"decision": "APPROVE", "reason": "NONE"},
+                    "rules": [],
+                },
+            },
+        },
+    )
     assert resp.status_code == 200
     assert resp.json() == {
         "decision": "ACK",
@@ -20,6 +43,7 @@ def test_decide_valid() -> None:
         "matched_rules": [],
         "actions": [],
     }
+    reset_sessions()
 
 
 def test_decide_malformed() -> None:
