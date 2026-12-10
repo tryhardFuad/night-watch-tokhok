@@ -207,6 +207,18 @@ def test_gap_timeout_does_not_reset_and_skips_multiple_missing() -> None:
     asyncio.run(run())
 
 
+def _customer() -> dict:
+    return {
+        "id": "C-1",
+        "segment": "SALARIED",
+        "age_band": "26-35",
+        "account_age_days": 365,
+        "last_active_days": 0,
+        "avg_monthly_out": 0,
+        "home_geo": "Dhaka",
+    }
+
+
 def test_duplicate_after_rules_update_returns_original_response() -> None:
     async def run() -> None:
         reset_sessions()
@@ -221,6 +233,8 @@ def test_duplicate_after_rules_update_returns_original_response() -> None:
                     "ts": "2026-12-10T22:00:00+06:00",
                     "received_at": "2026-12-10T22:00:00+06:00",
                     "config": {
+                        "night_start": "2026-12-10T22:00:00+06:00",
+                        "night_end": "2026-12-11T04:00:00+06:00",
                         "hold_capacity_per_hour": 2,
                         "gap_timeout_ms": 500,
                         "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 500}],
@@ -236,8 +250,10 @@ def test_duplicate_after_rules_update_returns_original_response() -> None:
                 "type": "BILL_PAY",
                 "ts": "2026-12-10T22:01:00+06:00",
                 "received_at": "2026-12-10T22:01:01+06:00",
+                "customer": _customer(),
                 "account_id": "A-1",
                 "amount": 100,
+                "biller_category": "ELECTRICITY",
             }
             r2 = await client.post("/decide", json=tx)
             assert r2.status_code == 200
@@ -271,7 +287,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
         reset_sessions()
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            unknown = await client.post("/decide", json=_ev("NO-SUCH", 2))
+            unknown = await client.post(
+                "/decide",
+                json=_ev("NO-SUCH", 2, customer=_customer(), device_id="D-1", geo="Dhaka", success=True),
+            )
             assert unknown.status_code == 400
             assert unknown.json() == {"error": "UNKNOWN_SESSION"}
 
@@ -284,6 +303,8 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                     "ts": "2026-12-10T22:00:00+06:00",
                     "received_at": "2026-12-10T22:00:00+06:00",
                     "config": {
+                        "night_start": "2026-12-10T22:00:00+06:00",
+                        "night_end": "2026-12-11T04:00:00+06:00",
                         "hold_capacity_per_hour": 2,
                         "gap_timeout_ms": 500,
                         "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 100}],
@@ -303,8 +324,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                         "type": "BILL_PAY",
                         "ts": "2026-12-10T22:02:00+06:00",
                         "received_at": "2026-12-10T22:02:01+06:00",
+                        "customer": _customer(),
                         "account_id": "A-1",
                         "amount": 250,
+                        "biller_category": "ELECTRICITY",
                     },
                 )
             )
@@ -318,8 +341,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                         "type": "SALARY_CREDIT",
                         "ts": "2026-12-10T22:01:00+06:00",
                         "received_at": "2026-12-10T22:01:05+06:00",
+                        "customer": _customer(),
                         "account_id": "A-1",
                         "amount": 200,
+                        "source": "Employer",
                     },
                 )
             )
@@ -338,8 +363,10 @@ def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
                     "type": "BILL_PAY",
                     "ts": "2026-12-10T22:02:00+06:00",
                     "received_at": "2026-12-10T22:02:01+06:00",
+                    "customer": _customer(),
                     "account_id": "A-1",
                     "amount": 999,
+                    "biller_category": "ELECTRICITY",
                 },
             )
             assert mismatch.status_code == 409
