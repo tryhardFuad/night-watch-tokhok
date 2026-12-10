@@ -64,7 +64,7 @@ def _leaf_matches(fact_value: Any, op: str, expected: Any) -> bool:
         return fact_value <= expected
 
     if op in {"in", "not_in"}:
-        if not isinstance(expected, list):
+        if not isinstance(expected, list) or not isinstance(fact_value, (str, int, float, bool)):
             return False
         found = any(_same_type_equal(fact_value, item) for item in expected)
         return found if op == "in" else not found
@@ -167,7 +167,7 @@ def evaluate_ruleset(
 
     enabled_rules = [
         rule for rule in rules
-        if isinstance(rule, dict) and rule.get("enabled", True) is not False
+        if isinstance(rule, dict) and rule.get("enabled", True) is True
     ]
 
     # Facts are the union of all non-event facts referenced by every enabled

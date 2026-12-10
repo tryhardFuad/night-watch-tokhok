@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import re
 import math
-import unicodedata
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+
+DHAKA_TZ = timezone(timedelta(hours=6))
 
 
 OUT_TYPES = {"TRANSFER", "MFS_CASHOUT", "CARD_TXN", "BILL_PAY"}
@@ -145,8 +146,7 @@ def _window_events(
     if current_key is None or current_ts is None:
         return None
 
-    lower = current_ts.timestamp() - minutes * 60
-    upper = current_ts.timestamp()
+    lower = current_ts - timedelta(minutes=minutes)
     selected = []
     for old in history:
         if not isinstance(old, dict) or old.get("type") not in event_types:
@@ -155,8 +155,7 @@ def _window_events(
         old_ts = _parse_ts(old.get("ts"))
         if old_key is None or old_ts is None:
             continue
-        stamp = old_ts.timestamp()
-        if not (lower <= stamp <= upper):
+        if not (lower <= old_ts <= current_ts):
             continue
         if not _same_json_value(old_key, current_key):
             continue
@@ -172,67 +171,66 @@ def _window_events(
 
 
 def _parameterized_keyword(keyword: str):
-    match = re.fullmatch(r"f\.failed_logins_(\d+)m", keyword)
+    match = re.fullmatch(r"f\.failed_logins_([1-9]\d*)m", keyword)
     if match and int(match.group(1)) in {20, 30, 45, 60}:
         return ("count", {"LOGIN"}, "success_false", "customer.id", int(match.group(1)), False)
 
-    match = re.fullmatch(r"f\.out_count_(\d+)m", keyword)
+    match = re.fullmatch(r"f\.out_count_([1-9]\d*)m", keyword)
     if match and int(match.group(1)) in {10, 15, 20, 25, 30}:
         return ("count", OUT_TYPES, None, "account_id", int(match.group(1)), False)
 
-    match = re.fullmatch(r"f\.out_sum_(\d+)m", keyword)
+    match = re.fullmatch(r"f\.out_sum_([1-9]\d*)m", keyword)
     if match and int(match.group(1)) in {15, 30, 60, 90}:
         return ("sum", OUT_TYPES, None, "account_id", int(match.group(1)), False)
     return None
 
 
-def _history_latest(event: dict, history: list[dict], types: set[str], key: str,
-                    value_field: str | None = None, filter_name: str | None = None):
+def _latest_matching(event: dict, history: list[dict], types: set[str], key: str,
+                     filter_name: str | None = None) -> tuple[datetime, dict] | None:
     current_key = _path(event, key)
     current_ts = _parse_ts(event.get("ts"))
     if current_key is None or current_ts is None:
         return None
-    candidates = []
-    for old in history:
+    best_order: tuple[datetime, int] | None = None
+    best_event: dict | None = None
+    for idx, old in enumerate(history):
         if not isinstance(old, dict) or old.get("type") not in types:
             continue
         old_key = _path(old, key)
         old_ts = _parse_ts(old.get("ts"))
-        if old_key is None or old_ts is None or old_ts >= current_ts:
+        if old_key is None or old_ts is None or old_ts > current_ts:
             continue
         if not _same_json_value(old_key, current_key):
             continue
         if not _qualifies_filter(old, filter_name):
             continue
-        candidates.append((old_ts, old))
-    if not candidates:
+        order = (old_ts, idx)
+        if best_order is None or order > best_order:
+            best_order = order
+            best_event = old
+    if best_order is None or best_event is None:
         return None
-    latest = max(candidates, key=lambda pair: pair[0])[1]
+    return best_order[0], best_event
+
+
+def _history_latest(event: dict, history: list[dict], types: set[str], key: str,
+                    value_field: str | None = None, filter_name: str | None = None):
+    found = _latest_matching(event, history, types, key, filter_name)
+    if found is None:
+        return None
+    latest = found[1]
     return latest if value_field is None else _path(latest, value_field)
 
 
 def _minutes_since(event: dict, history: list[dict], types: set[str], key: str,
                    filter_name: str | None = None):
-    current_key = _path(event, key)
+    found = _latest_matching(event, history, types, key, filter_name)
+    if found is None:
+        return None
     current_ts = _parse_ts(event.get("ts"))
-    if current_key is None or current_ts is None:
+    if current_ts is None:
         return None
-    candidates = []
-    for old in history:
-        if not isinstance(old, dict) or old.get("type") not in types:
-            continue
-        old_key = _path(old, key)
-        old_ts = _parse_ts(old.get("ts"))
-        if old_key is None or old_ts is None or old_ts >= current_ts:
-            continue
-        if not _same_json_value(old_key, current_key):
-            continue
-        if not _qualifies_filter(old, filter_name):
-            continue
-        candidates.append(old_ts)
-    if not candidates:
-        return None
-    elapsed = (current_ts - max(candidates)).total_seconds()
+    elapsed = (current_ts - found[0]).total_seconds()
     return math.floor(elapsed / 60)
 
 
@@ -294,7 +292,7 @@ def _beneficiary_add_minutes(event: dict, history: list[dict]):
         if not _same_json_value(_path(old, "beneficiary.account_id"), payee_id):
             continue
         old_ts = _parse_ts(old.get("ts"))
-        if old_ts is not None and old_ts < current_ts:
+        if old_ts is not None and old_ts <= current_ts:
             candidates.append(old_ts)
     if not candidates:
         return None
@@ -322,14 +320,14 @@ def _builtin(keyword: str, event: dict, history: list[dict], state: dict):
 
     if keyword == "txn.hour":
         ts = _parse_ts(event.get("ts"))
-        return ts.hour if ts else None
+        return ts.astimezone(DHAKA_TZ).hour if ts else None
 
     if keyword == "txn.geo_is_home":
         geo = event.get("geo")
-        if geo is None:
-            return None
         home = _path(event, "customer.home_geo")
-        return geo == home
+        if geo is None or home is None:
+            return None
+        return _same_json_value(geo, home)
 
     if keyword == "txn.amount_pct_of_monthly_avg":
         amount = event.get("amount")
@@ -341,24 +339,28 @@ def _builtin(keyword: str, event: dict, history: list[dict], state: dict):
     if event.get("type") != "TRANSFER":
         return None
 
+    cp = event.get("counterparty")
     first_seen = _path(event, "counterparty.first_seen")
     if keyword == "counterparty.is_new":
         # The documented definition is specifically first_seen == null.
-        if "counterparty" not in event or "first_seen" not in event["counterparty"]:
+        if not isinstance(cp, dict) or "first_seen" not in cp:
             return None
         return first_seen is None
 
     if keyword == "counterparty.first_seen_days":
-        if first_seen is None:
+        if not isinstance(first_seen, str):
+            return None
+        current_ts = _parse_ts(event.get("ts"))
+        if current_ts is None:
             return None
         try:
-            first_date = date.fromisoformat(str(first_seen)[:10])
-            current_ts = _parse_ts(event.get("ts"))
-            if current_ts is None:
+            first_date = date.fromisoformat(first_seen)
+        except ValueError:
+            parsed_first = _parse_ts(first_seen)
+            if parsed_first is None:
                 return None
-            return (current_ts.date() - first_date).days
-        except (ValueError, TypeError):
-            return None
+            first_date = parsed_first.astimezone(DHAKA_TZ).date()
+        return (current_ts.astimezone(DHAKA_TZ).date() - first_date).days
 
     if keyword == "counterparty.confirmed_fraud":
         payee = _path(event, "counterparty.account_id")
