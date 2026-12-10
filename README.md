@@ -45,3 +45,5 @@ python -m pytest -v
 ## AI Tools Used
 
 - Antigravity
+- ChatGPT
+- Gemini
