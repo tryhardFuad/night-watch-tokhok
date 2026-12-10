@@ -104,11 +104,11 @@ A FRAUD verdict on a processed TRANSFER, whatever we decided about it (approved,
 - [ ] R13 Verdicts: release/capture rules, confirmed_fraud, no effect on resolved/unknown/future/non-hold
 - [ ] R14 30 concurrent requests on one account give deterministic balances (processed in seq order)
 - [ ] R15 Two sessions with the same account ids never mix state
-- [ ] R16 Every feature and built-in in `KEYWORDS.md` has a unit test (window edges, current-event inclusion, missing key)
-- [ ] R17 facts: union over enabled rules, null for missing, no event.* echo
+- [x] R16 Every feature and built-in in `KEYWORDS.md` has a unit test (window edges, current-event inclusion, missing key)
+- [x] R17 facts: union over enabled rules, null for missing, no event.* echo
 - [ ] R18 Compiler: both P-03 texts compile to the Rule Language section 1.7 JSON; undefined features stay missing
 
 ## 14. Status (update every block)
 Deployed URL: ___   Deployed commit: ___
-Done: HTTP skeleton (app/main.py, app/handler.py, requirements.txt, tests/test_smoke.py)   In progress: ___   Known bugs: ___
+Done: HTTP skeleton (app/main.py, app/handler.py, requirements.txt, tests/test_smoke.py), features/built-ins & rule evaluator + tests (app/features.py, app/rules.py, tests/test_features.py)   In progress: ___   Known bugs: ___
 Submission checklist: base URL [ ]  GitHub repo [ ]  explanation video [ ]  README with AI tools [ ]
