@@ -110,5 +110,5 @@ A FRAUD verdict on a processed TRANSFER, whatever we decided about it (approved,
 
 ## 14. Status (update every block)
 Deployed URL: ___   Deployed commit: ___
-Done: HTTP skeleton (app/main.py, app/handler.py, requirements.txt, tests/test_smoke.py)   In progress: ___   Known bugs: ___
+Done: HTTP skeleton, session ordering/idempotency/gap-timeout (app/session.py), ledger/pipeline (app/engine.py), handler wiring (app/handler.py)   In progress: features/rules, compiler, validation (other branches)   Known bugs: ___
 Submission checklist: base URL [ ]  GitHub repo [ ]  explanation video [ ]  README with AI tools [ ]
