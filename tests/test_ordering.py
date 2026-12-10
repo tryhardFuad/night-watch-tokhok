@@ -1,6 +1,9 @@
 import asyncio
 import random
 
+import httpx
+
+from app.main import app
 from app.session import (
     SessionState,
     get_or_create_session,
@@ -169,6 +172,178 @@ def test_sessions_are_isolated() -> None:
         r2 = await submit_event(s2, _ev("S-B", 1), proc)
         assert r1 == (200, {"bal": 100})
         assert r2 == (200, {"bal": 999})
+        reset_sessions()
+
+    asyncio.run(run())
+
+
+def test_gap_timeout_does_not_reset_and_skips_multiple_missing() -> None:
+    async def run() -> None:
+        reset_sessions()
+        s = get_or_create_session("S-GAP")
+        s.init_from_config({"gap_timeout_ms": 60, "accounts": []})
+        s.next_seq = 2
+        order: list[int] = []
+
+        async def proc(state: SessionState, ev: dict) -> tuple[int, dict]:
+            order.append(ev["seq"])
+            return 200, {"seq": ev["seq"]}
+
+        t5 = asyncio.create_task(submit_event(s, _ev("S-GAP", 5), proc))
+        await asyncio.sleep(0.035)
+        t6 = asyncio.create_task(submit_event(s, _ev("S-GAP", 6), proc))
+        r5, r6 = await asyncio.gather(t5, t6)
+
+        assert order == [5, 6]
+        assert r5 == (200, {"seq": 5})
+        assert r6 == (200, {"seq": 6})
+        for missing in (2, 3, 4):
+            assert await submit_event(s, _ev("S-GAP", missing), proc) == (
+                409,
+                {"error": "STALE_SEQ"},
+            )
+        reset_sessions()
+
+    asyncio.run(run())
+
+
+def test_duplicate_after_rules_update_returns_original_response() -> None:
+    async def run() -> None:
+        reset_sessions()
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            r1 = await client.post(
+                "/decide",
+                json={
+                    "session_id": "S-DUP-R",
+                    "seq": 1,
+                    "type": "SESSION_START",
+                    "ts": "2026-12-10T22:00:00+06:00",
+                    "received_at": "2026-12-10T22:00:00+06:00",
+                    "config": {
+                        "hold_capacity_per_hour": 2,
+                        "gap_timeout_ms": 500,
+                        "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 500}],
+                        "rules": {"version": "R-1", "default": {"decision": "APPROVE", "reason": "NONE"}, "rules": []},
+                    },
+                },
+            )
+            assert r1.status_code == 200
+
+            tx = {
+                "session_id": "S-DUP-R",
+                "seq": 2,
+                "type": "BILL_PAY",
+                "ts": "2026-12-10T22:01:00+06:00",
+                "received_at": "2026-12-10T22:01:01+06:00",
+                "account_id": "A-1",
+                "amount": 100,
+            }
+            r2 = await client.post("/decide", json=tx)
+            assert r2.status_code == 200
+            first_body = r2.json()
+            assert first_body["balance_after"] == 400
+
+            r3 = await client.post(
+                "/decide",
+                json={
+                    "session_id": "S-DUP-R",
+                    "seq": 3,
+                    "type": "RULES_UPDATE",
+                    "ts": "2026-12-10T22:02:00+06:00",
+                    "received_at": "2026-12-10T22:02:00+06:00",
+                    "rules": {"version": "R-2", "default": {"decision": "DECLINE", "reason": "NONE"}, "rules": []},
+                },
+            )
+            assert r3.status_code == 200
+
+            tx_dup = dict(tx, received_at="2026-12-10T22:05:00+06:00")
+            r2_dup = await client.post("/decide", json=tx_dup)
+            assert r2_dup.status_code == 200
+            assert r2_dup.json() == first_body
+        reset_sessions()
+
+    asyncio.run(run())
+
+
+def test_http_decide_e2e_ooo_unknown_session_and_mismatch() -> None:
+    async def run() -> None:
+        reset_sessions()
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            unknown = await client.post("/decide", json=_ev("NO-SUCH", 2))
+            assert unknown.status_code == 400
+            assert unknown.json() == {"error": "UNKNOWN_SESSION"}
+
+            start = await client.post(
+                "/decide",
+                json={
+                    "session_id": "S-HTTP",
+                    "seq": 1,
+                    "type": "SESSION_START",
+                    "ts": "2026-12-10T22:00:00+06:00",
+                    "received_at": "2026-12-10T22:00:00+06:00",
+                    "config": {
+                        "hold_capacity_per_hour": 2,
+                        "gap_timeout_ms": 500,
+                        "accounts": [{"account_id": "A-1", "customer_id": "C-1", "balance": 100}],
+                        "rules": {"version": "R-1", "default": {"decision": "APPROVE", "reason": "NONE"}, "rules": []},
+                    },
+                },
+            )
+            assert start.status_code == 200
+
+            # seq=3 needs 250 (more than 100), funded by seq=2 SALARY_CREDIT of 200
+            t3 = asyncio.create_task(
+                client.post(
+                    "/decide",
+                    json={
+                        "session_id": "S-HTTP",
+                        "seq": 3,
+                        "type": "BILL_PAY",
+                        "ts": "2026-12-10T22:02:00+06:00",
+                        "received_at": "2026-12-10T22:02:01+06:00",
+                        "account_id": "A-1",
+                        "amount": 250,
+                    },
+                )
+            )
+            await asyncio.sleep(0.02)
+            t2 = asyncio.create_task(
+                client.post(
+                    "/decide",
+                    json={
+                        "session_id": "S-HTTP",
+                        "seq": 2,
+                        "type": "SALARY_CREDIT",
+                        "ts": "2026-12-10T22:01:00+06:00",
+                        "received_at": "2026-12-10T22:01:05+06:00",
+                        "account_id": "A-1",
+                        "amount": 200,
+                    },
+                )
+            )
+            r3, r2 = await asyncio.gather(t3, t2)
+            assert r2.status_code == 200
+            assert r2.json()["balance_after"] == 300
+            assert r3.status_code == 200
+            assert r3.json()["decision"] == "APPROVE"
+            assert r3.json()["balance_after"] == 50
+
+            mismatch = await client.post(
+                "/decide",
+                json={
+                    "session_id": "S-HTTP",
+                    "seq": 3,
+                    "type": "BILL_PAY",
+                    "ts": "2026-12-10T22:02:00+06:00",
+                    "received_at": "2026-12-10T22:02:01+06:00",
+                    "account_id": "A-1",
+                    "amount": 999,
+                },
+            )
+            assert mismatch.status_code == 409
+            assert mismatch.json() == {"error": "PAYLOAD_MISMATCH"}
         reset_sessions()
 
     asyncio.run(run())
